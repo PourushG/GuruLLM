@@ -1,0 +1,324 @@
+{
+  "grief_and_loss": {
+    "description": "Dealing with death, loss of loved ones, mourning",
+    "chapters": [
+      2
+    ],
+    "key_verses": [
+      "2.11",
+      "2.12",
+      "2.13",
+      "2.20",
+      "2.22",
+      "2.23",
+      "2.25",
+      "2.27"
+    ],
+    "keywords": [
+      "grief",
+      "death",
+      "loss",
+      "mourning",
+      "bereavement",
+      "losing someone"
+    ]
+  },
+  "anxiety_and_fear": {
+    "description": "Worry about future, fear of failure, stress",
+    "chapters": [
+      2,
+      6,
+      18
+    ],
+    "key_verses": [
+      "2.47",
+      "2.48",
+      "6.35",
+      "18.66"
+    ],
+    "keywords": [
+      "anxiety",
+      "fear",
+      "worry",
+      "stress",
+      "nervous",
+      "scared",
+      "panic"
+    ]
+  },
+  "anger_management": {
+    "description": "Controlling anger, resentment, frustration",
+    "chapters": [
+      2,
+      3,
+      16
+    ],
+    "key_verses": [
+      "2.62",
+      "2.63",
+      "3.37",
+      "16.21"
+    ],
+    "keywords": [
+      "anger",
+      "rage",
+      "frustrated",
+      "resentment",
+      "hatred",
+      "furious"
+    ]
+  },
+  "career_confusion": {
+    "description": "Purpose, career decisions, finding calling",
+    "chapters": [
+      3,
+      18
+    ],
+    "key_verses": [
+      "3.35",
+      "18.41",
+      "18.42",
+      "18.43",
+      "18.44",
+      "18.45",
+      "18.47",
+      "18.48"
+    ],
+    "keywords": [
+      "career",
+      "job",
+      "purpose",
+      "calling",
+      "confused",
+      "direction",
+      "profession"
+    ]
+  },
+  "decision_paralysis": {
+    "description": "Unable to decide, confusion, dilemma",
+    "chapters": [
+      2,
+      3
+    ],
+    "key_verses": [
+      "2.7",
+      "2.31",
+      "3.30",
+      "18.63"
+    ],
+    "keywords": [
+      "decision",
+      "confused",
+      "dilemma",
+      "choice",
+      "stuck",
+      "paralyzed"
+    ]
+  },
+  "attachment_issues": {
+    "description": "Over-attachment to outcomes, people, possessions",
+    "chapters": [
+      2,
+      5,
+      12
+    ],
+    "key_verses": [
+      "2.47",
+      "2.48",
+      "2.55",
+      "2.56",
+      "5.10",
+      "5.11",
+      "12.13",
+      "12.14"
+    ],
+    "keywords": [
+      "attachment",
+      "letting go",
+      "possessive",
+      "clingy",
+      "obsessed"
+    ]
+  },
+  "depression_hopelessness": {
+    "description": "Feeling hopeless, despair, giving up",
+    "chapters": [
+      2,
+      4,
+      18
+    ],
+    "key_verses": [
+      "2.3",
+      "4.11",
+      "18.66",
+      "18.78"
+    ],
+    "keywords": [
+      "depressed",
+      "hopeless",
+      "despair",
+      "giving up",
+      "worthless",
+      "empty"
+    ]
+  },
+  "relationship_conflicts": {
+    "description": "Family issues, conflicts with others, forgiveness",
+    "chapters": [
+      12,
+      16,
+      17
+    ],
+    "key_verses": [
+      "12.13",
+      "12.14",
+      "12.15",
+      "12.18",
+      "12.19",
+      "16.1",
+      "16.2",
+      "16.3"
+    ],
+    "keywords": [
+      "relationship",
+      "conflict",
+      "family",
+      "forgiveness",
+      "fight",
+      "argument"
+    ]
+  },
+  "self_doubt": {
+    "description": "Lack of confidence, imposter syndrome, insecurity",
+    "chapters": [
+      4,
+      6,
+      18
+    ],
+    "key_verses": [
+      "4.38",
+      "6.5",
+      "6.6",
+      "18.78"
+    ],
+    "keywords": [
+      "self-doubt",
+      "confidence",
+      "imposter",
+      "insecure",
+      "not good enough"
+    ]
+  },
+  "material_vs_spiritual": {
+    "description": "Balancing worldly life and spirituality",
+    "chapters": [
+      2,
+      3,
+      9
+    ],
+    "key_verses": [
+      "2.42",
+      "2.43",
+      "2.44",
+      "3.19",
+      "9.26",
+      "9.27",
+      "9.34"
+    ],
+    "keywords": [
+      "material",
+      "spiritual",
+      "worldly",
+      "meditation",
+      "balance",
+      "wealth"
+    ]
+  },
+  "procrastination": {
+    "description": "Laziness, avoiding action, inertia",
+    "chapters": [
+      3,
+      14,
+      18
+    ],
+    "key_verses": [
+      "3.4",
+      "3.5",
+      "3.8",
+      "14.8",
+      "18.39"
+    ],
+    "keywords": [
+      "lazy",
+      "procrastinate",
+      "avoiding",
+      "inertia",
+      "unmotivated"
+    ]
+  },
+  "ego_pride": {
+    "description": "Excessive pride, arrogance, ego",
+    "chapters": [
+      13,
+      16,
+      18
+    ],
+    "key_verses": [
+      "13.8",
+      "16.4",
+      "16.13",
+      "16.14",
+      "18.26",
+      "18.58"
+    ],
+    "keywords": [
+      "ego",
+      "pride",
+      "arrogant",
+      "humble",
+      "superiority"
+    ]
+  },
+  "envy_jealousy": {
+    "description": "Jealousy of others' success, comparing",
+    "chapters": [
+      12,
+      16,
+      18
+    ],
+    "key_verses": [
+      "12.13",
+      "16.19",
+      "18.71"
+    ],
+    "keywords": [
+      "jealous",
+      "envious",
+      "comparing",
+      "others success"
+    ]
+  },
+  "finding_peace": {
+    "description": "Seeking inner peace, tranquility, calm",
+    "chapters": [
+      2,
+      5,
+      6
+    ],
+    "key_verses": [
+      "2.64",
+      "2.65",
+      "2.66",
+      "5.29",
+      "6.15",
+      "6.27"
+    ],
+    "keywords": [
+      "peace",
+      "calm",
+      "tranquil",
+      "serene",
+      "stillness"
+    ]
+  }
+}

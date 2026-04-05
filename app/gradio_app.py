@@ -1,0 +1,318 @@
+"""
+Gradio App for Gita Guru LLM
+A web interface for interacting with the Gita Guru.
+
+Run with: python app/gradio_app.py
+"""
+
+import sys
+from pathlib import Path
+import os
+import gradio as gr
+from typing import List, Dict, Optional, Any
+
+# Add project root to path
+PROJECT_ROOT = Path(__file__).parent.parent
+sys.path.insert(0, str(PROJECT_ROOT))
+
+# Check if we can use real model or need mock
+USE_MOCK = os.environ.get("USE_MOCK", "true").lower() == "true"
+
+# Import our modules
+try:
+    from GuruLLM.src.rag.retriever import GitaRetriever, format_context_for_prompt
+    RAG_AVAILABLE = True
+except Exception as e:
+    print(f"RAG not available: {e}")
+    RAG_AVAILABLE = False
+
+try:
+    from GuruLLM.src.inference.model import get_model
+    MODEL_AVAILABLE = True
+except Exception as e:
+    print(f"Model module not available: {e}")
+    MODEL_AVAILABLE = False
+
+
+# Initialize components
+print("="*60)
+print("🙏 GITA GURU LLM - Initializing")
+print("="*60)
+
+# Initialize RAG
+retriever = None
+if RAG_AVAILABLE:
+    try:
+        retriever = GitaRetriever()
+        print("✓ RAG retriever loaded")
+    except Exception as e:
+        print(f"✗ Could not load RAG retriever: {e}")
+        print("  Run: python src/rag/build_vector_store.py first")
+
+# Initialize model
+model = None
+if MODEL_AVAILABLE:
+    try:
+        model = get_model(use_mock=USE_MOCK)
+        print(f"✓ Model loaded (mock={USE_MOCK})")
+    except Exception as e:
+        print(f"✗ Could not load model: {e}")
+
+print("="*60)
+
+# I'm a 23-year-old boy coming from a lower middle-class family with lots of responsibilities for my family and expectations from my parents, but I kept on failing to meet the expectations of my parents even after giving all of my efforts and hard work, but I'm unable to achieve anything that helps me to stand up to the expectations of my parents and make them proud. I am feeling very lost and defeated.
+
+
+def respond(
+    message: str,
+    history: List[Dict[str, str]],
+    use_rag: bool = True,
+    num_verses: int = 3
+) -> str:
+    """Generate a response to the user's message."""
+    if not model:
+        return "❌ Model not loaded. Please check the logs."
+
+    context = ""
+
+    # Retrieve relevant verses if RAG is available and enabled
+    if use_rag and retriever:
+        try:
+            retrieval_result = retriever.retrieve_with_context(
+                message, k=num_verses)
+            context = format_context_for_prompt(retrieval_result)
+        except Exception as e:
+            print(f"RAG retrieval error: {e}")
+
+    # Generate response
+    try:
+        response = model.generate(
+            user_message=message,
+            context=context,
+            chat_history=history
+        )
+        return response
+    except Exception as e:
+        return f"❌ Error generating response: {e}"
+
+
+# Custom CSS for better appearance
+custom_css = """
+.gradio-container {
+    font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif;
+}
+.main-title {
+    text-align: center;
+    color: #8B4513;
+    margin-bottom: 10px;
+}
+.subtitle {
+    text-align: center;
+    color: #666;
+    font-size: 14px;
+    margin-bottom: 20px;
+}
+.message {
+    font-size: 15px;
+    line-height: 1.6;
+}
+.bot-message {
+    background-color: #FFF8DC !important;
+}
+footer {
+    display: none !important;
+}
+"""
+
+# Example queries
+example_queries = [
+    ["I'm feeling anxious about my job interview tomorrow. How can I calm my mind?"],
+    ["My father passed away recently and I can't stop grieving. How do I cope?"],
+    ["I'm 35 and still don't know what I want to do with my life. Everyone seems successful but me."],
+    ["I get so angry at small things. How do I control my temper?"],
+    ["I'm torn between following my passion and taking a stable job for my family. What should I do?"],
+    ["How do I deal with a toxic coworker who constantly undermines me?"],
+    ["I feel like a failure because I didn't achieve my goals this year."],
+    ["How can I find inner peace in this chaotic world?"]
+]
+
+
+# Build Gradio interface
+with gr.Blocks(title="Gita Guru") as app:
+    gr.Markdown(
+        """
+        # 🙏 Gita Guru
+        ### Your AI Spiritual Guide Powered by Bhagavad Gita Wisdom
+        
+        Share your life challenges and receive guidance rooted in the timeless teachings of the Bhagavad Gita.
+        The guru will relate your situation to specific verses and offer compassionate advice.
+        
+        ---
+        """
+    )
+
+    with gr.Row():
+        with gr.Column(scale=4):
+            chatbot = gr.Chatbot(
+                label="Conversation",
+                height=500,
+                show_label=False,
+            )
+
+            with gr.Row():
+                msg = gr.Textbox(
+                    label="Your message",
+                    placeholder="Share what's on your mind... (Press Enter to send)",
+                    lines=2,
+                    scale=4,
+                    show_label=False
+                )
+                submit_btn = gr.Button(
+                    "🙏 Ask Guru", variant="primary", scale=1)
+
+            with gr.Row():
+                clear_btn = gr.Button("🗑️ Clear Chat", variant="secondary")
+
+        with gr.Column(scale=1):
+            gr.Markdown("### ⚙️ Settings")
+
+            use_rag = gr.Checkbox(
+                label="Use verse retrieval (RAG)",
+                value=True,
+                info="Retrieves relevant Gita verses for context"
+            )
+
+            num_verses = gr.Slider(
+                minimum=1,
+                maximum=7,
+                value=3,
+                step=1,
+                label="Number of verses",
+                info="How many verses to retrieve"
+            )
+
+            gr.Markdown("---")
+            gr.Markdown("### 📖 Example Questions")
+            gr.Examples(
+                examples=example_queries,
+                inputs=msg,
+                label=""
+            )
+
+            gr.Markdown("---")
+            gr.Markdown(
+                """
+                ### ℹ️ About
+                
+                This guru is powered by:
+                - **RAG**: Retrieves relevant verses from all 700 shlokas
+                - **Gemma 4**: Google's latest open-source LLM
+                
+                ⚠️ **Disclaimer**: This is an AI assistant for spiritual reflection.
+                For serious mental health concerns, please consult a professional.
+                """
+            )
+
+    # Event handlers - using messages format for newer Gradio versions
+    def user_submit(message, history):
+        """Handle user message submission."""
+        if not message.strip():
+            return "", history
+        # Use messages format: list of dicts with role and content
+        if history is None:
+            history = []
+        history = history + [{"role": "user", "content": message}]
+        return "", history
+
+    def bot_respond(history, use_rag_val, num_verses_val):
+        """Generate bot response."""
+        if not history:
+            return []
+
+        # Debug: print history structure
+        print(
+            f"DEBUG: history type={type(history)}, len={len(history) if history else 0}")
+        if history:
+            print(f"DEBUG: last_msg={history[-1]}")
+
+        # Check if last message is from user (needs response)
+        last_msg = history[-1]
+        if isinstance(last_msg, dict) and last_msg.get("role") == "assistant":
+            return history
+
+        # Get user message - handle different formats
+        if isinstance(last_msg, dict):
+            user_message = last_msg.get("content", "")
+        elif isinstance(last_msg, (list, tuple)) and len(last_msg) >= 1:
+            user_message = str(last_msg[0]) if last_msg[0] else ""
+        else:
+            user_message = str(last_msg)
+
+        # Ensure user_message is a string
+        if not isinstance(user_message, str):
+            user_message = str(user_message) if user_message else ""
+
+        print(f"DEBUG: user_message={user_message[:50]}...")
+
+        # Build chat history for model (exclude last user message)
+        past_history = []
+        for msg in history[:-1]:
+            if isinstance(msg, dict):
+                past_history.append(msg)
+
+        response = respond(user_message, past_history,
+                           use_rag_val, num_verses_val)
+        history = history + [{"role": "assistant", "content": response}]
+        return history
+
+    def clear_chat():
+        """Clear the chat history."""
+        return [], ""
+
+    # Wire up events
+    msg.submit(
+        user_submit,
+        [msg, chatbot],
+        [msg, chatbot],
+        queue=False
+    ).then(
+        bot_respond,
+        [chatbot, use_rag, num_verses],
+        chatbot
+    )
+
+    submit_btn.click(
+        user_submit,
+        [msg, chatbot],
+        [msg, chatbot],
+        queue=False
+    ).then(
+        bot_respond,
+        [chatbot, use_rag, num_verses],
+        chatbot
+    )
+
+    clear_btn.click(
+        clear_chat,
+        outputs=[chatbot, msg]
+    )
+
+
+# Launch the app
+if __name__ == "__main__":
+    print("\n" + "="*60)
+    print("🙏 Starting Gita Guru Web App")
+    print("="*60)
+    print(f"\nRAG available: {RAG_AVAILABLE and retriever is not None}")
+    print(f"Model available: {MODEL_AVAILABLE and model is not None}")
+    print(f"Using mock model: {USE_MOCK}")
+    print("\nOpen http://localhost:7860 in your browser")
+    print("="*60 + "\n")
+
+    app.launch(
+        server_name="0.0.0.0",
+        server_port=7860,
+        share=False,
+        show_error=True,
+        css=custom_css  # CSS moved here as per Gradio 6 instructions
+    )

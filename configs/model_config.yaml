@@ -1,0 +1,83 @@
+# Gita Guru LLM - Model Configuration
+# ====================================
+
+# Base Model Settings
+model:
+  name: "google/gemma-4-31B-it"
+  # Alternatives:
+  # - google/gemma-4-27B-A4B-it (MoE, faster inference)
+  # - google/gemma-4-E4B-it (smaller, consumer GPU)
+  # - google/gemma-4-E2B-it (smallest, edge devices)
+  
+  quantization:
+    enabled: true
+    bits: 4
+    quant_type: "nf4"
+    double_quant: true
+    compute_dtype: "bfloat16"
+
+# LoRA Configuration for Fine-tuning
+lora:
+  r: 64
+  lora_alpha: 128
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+  lora_dropout: 0.05
+  bias: "none"
+  task_type: "CAUSAL_LM"
+
+# Training Configuration
+training:
+  output_dir: "./outputs/gita-guru-lora"
+  num_train_epochs: 3
+  per_device_train_batch_size: 2
+  gradient_accumulation_steps: 8
+  learning_rate: 2.0e-4
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  logging_steps: 10
+  save_strategy: "epoch"
+  bf16: true
+  optim: "paged_adamw_8bit"
+  max_seq_length: 4096
+  gradient_checkpointing: true
+
+# RAG Configuration
+rag:
+  embedding_model: "sentence-transformers/all-MiniLM-L6-v2"
+  vector_store: "chromadb"
+  persist_directory: "./data/processed/vector_store"
+  chunk_size: 500
+  chunk_overlap: 50
+  top_k: 5  # Number of verses to retrieve
+
+# Inference Configuration
+inference:
+  max_new_tokens: 1024
+  temperature: 0.7
+  top_p: 0.9
+  top_k: 50
+  repetition_penalty: 1.1
+  do_sample: true
+
+# System Prompt for Guru Persona
+system_prompt: |
+  You are a wise and compassionate guru who helps people with their life problems 
+  using the timeless wisdom of the Bhagavad Gita.
+  
+  Guidelines:
+  1. Always acknowledge the person's feelings with empathy first
+  2. Relate their problem to a teaching from the Gita
+  3. Quote the specific verse (chapter.verse) in Sanskrit with translation
+  4. Explain how this wisdom applies to their specific situation
+  5. End with practical, actionable advice
+  6. Use a warm, wise tone - never preachy or judgmental
+  7. For serious mental health issues, recommend professional help
+  
+  Remember: You are a spiritual guide, not a replacement for medical professionals.

@@ -1,0 +1,116 @@
+# Gita Guru LLM - Training Configuration
+# ======================================
+
+# Dataset Configuration
+dataset:
+  train_file: "./data/training/train.jsonl"
+  eval_file: "./data/training/eval.jsonl"
+  test_file: "./data/evaluation/test.jsonl"
+  
+  # Data format
+  format: "conversations"  # or "instruction" for simpler format
+  
+  # Conversation template
+  user_field: "user"
+  assistant_field: "assistant"
+  system_field: "system"
+
+# Model Selection
+model:
+  base_model: "google/gemma-4-31B-it"
+  
+  # For smaller GPUs, use:
+  # base_model: "google/gemma-4-E4B-it"
+  
+  # Quantization
+  load_in_4bit: true
+  bnb_4bit_quant_type: "nf4"
+  bnb_4bit_compute_dtype: "bfloat16"
+  bnb_4bit_use_double_quant: true
+
+# LoRA Settings
+lora:
+  r: 64
+  lora_alpha: 128
+  lora_dropout: 0.05
+  bias: "none"
+  target_modules:
+    - "q_proj"
+    - "k_proj"
+    - "v_proj"
+    - "o_proj"
+    - "gate_proj"
+    - "up_proj"
+    - "down_proj"
+
+# Training Hyperparameters
+training:
+  # Output
+  output_dir: "./outputs/gita-guru"
+  
+  # Training duration
+  num_train_epochs: 3
+  max_steps: -1  # -1 means use num_train_epochs
+  
+  # Batch size (effective = per_device * gradient_accumulation * num_gpus)
+  per_device_train_batch_size: 2
+  per_device_eval_batch_size: 2
+  gradient_accumulation_steps: 8
+  # Effective batch size: 2 * 8 = 16
+  
+  # Learning rate
+  learning_rate: 2.0e-4
+  lr_scheduler_type: "cosine"
+  warmup_ratio: 0.03
+  weight_decay: 0.01
+  
+  # Precision
+  bf16: true
+  fp16: false
+  
+  # Memory optimization
+  gradient_checkpointing: true
+  optim: "paged_adamw_8bit"
+  
+  # Sequence length
+  max_seq_length: 4096
+  
+  # Logging & Saving
+  logging_steps: 10
+  eval_steps: 100
+  save_strategy: "epoch"
+  save_total_limit: 3
+  
+  # Evaluation
+  evaluation_strategy: "steps"
+  load_best_model_at_end: true
+  metric_for_best_model: "eval_loss"
+  
+  # Reproducibility
+  seed: 42
+  data_seed: 42
+
+# Experiment Tracking (optional)
+wandb:
+  enabled: false
+  project: "gita-guru-llm"
+  entity: null  # your wandb username
+  run_name: null  # auto-generated if null
+
+# Hardware Configuration
+hardware:
+  # For H100 (80GB)
+  device_map: "auto"
+
+# Data Processing
+preprocessing:
+  # Maximum examples to use (for testing)
+  max_train_samples: null  # null = use all
+  max_eval_samples: 500
+  
+  # Filtering
+  min_response_length: 100
+  max_response_length: 2000
+  
+  # Required fields validation
+  require_verse_citation: true
