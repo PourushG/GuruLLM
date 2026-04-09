@@ -9,29 +9,60 @@ import sys
 from pathlib import Path
 import os
 import gradio as gr
-from typing import List, Dict, Optional, Any
+from typing import Any, Dict, List
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
 
-# Check if we can use real model or need mock
-USE_MOCK = os.environ.get("USE_MOCK", "true").lower() == "true"
+USE_MOCK = os.environ.get("USE_MOCK", "false").lower() == "true"
+DEFAULT_BACKEND = os.environ.get("GURU_BACKEND", "local").strip().lower()
+if DEFAULT_BACKEND not in ("local", "ollama"):
+    DEFAULT_BACKEND = "local"
 
 # Import our modules
 try:
-    from GuruLLM.src.rag.retriever import GitaRetriever, format_context_for_prompt
+    from src.rag.retriever import GitaRetriever, format_context_for_prompt
     RAG_AVAILABLE = True
 except Exception as e:
     print(f"RAG not available: {e}")
     RAG_AVAILABLE = False
 
 try:
-    from GuruLLM.src.inference.model import get_model
-    MODEL_AVAILABLE = True
+    from src.inference.model import get_model
+    MODEL_MODULE_AVAILABLE = True
 except Exception as e:
-    print(f"Model module not available: {e}")
-    MODEL_AVAILABLE = False
+    print(f"Local model module not available: {e}")
+    MODEL_MODULE_AVAILABLE = False
+
+try:
+    from src.inference.ollama_guru import GitaGuruOllamaModel
+    OLLAMA_MODULE_AVAILABLE = True
+except Exception as e:
+    print(f"Ollama LangChain module not available: {e}")
+    OLLAMA_MODULE_AVAILABLE = False
+
+# Lazy-loaded backends: "local" | "ollama"
+_guru_backends: Dict[str, Any] = {}
+
+
+def get_guru_backend(backend: str):
+    """Load Hugging Face or Ollama Cloud model on first use."""
+    if backend == "ollama":
+        if not OLLAMA_MODULE_AVAILABLE:
+            raise RuntimeError(
+                "Ollama backend unavailable. Install: pip install langchain-ollama "
+                "langchain-core ollama"
+            )
+        if "ollama" not in _guru_backends:
+            _guru_backends["ollama"] = GitaGuruOllamaModel()
+        return _guru_backends["ollama"]
+
+    if not MODEL_MODULE_AVAILABLE:
+        raise RuntimeError("Local model module not importable.")
+    if "local" not in _guru_backends:
+        _guru_backends["local"] = get_model(use_mock=USE_MOCK)
+    return _guru_backends["local"]
 
 
 # Initialize components
@@ -49,29 +80,22 @@ if RAG_AVAILABLE:
         print(f"✗ Could not load RAG retriever: {e}")
         print("  Run: python src/rag/build_vector_store.py first")
 
-# Initialize model
-model = None
-if MODEL_AVAILABLE:
-    try:
-        model = get_model(use_mock=USE_MOCK)
-        print(f"✓ Model loaded (mock={USE_MOCK})")
-    except Exception as e:
-        print(f"✗ Could not load model: {e}")
-
+print("✓ Chat models: lazy-loaded (Local HF vs Ollama Cloud)")
 print("="*60)
-
-# I'm a 23-year-old boy coming from a lower middle-class family with lots of responsibilities for my family and expectations from my parents, but I kept on failing to meet the expectations of my parents even after giving all of my efforts and hard work, but I'm unable to achieve anything that helps me to stand up to the expectations of my parents and make them proud. I am feeling very lost and defeated.
 
 
 def respond(
     message: str,
     history: List[Dict[str, str]],
     use_rag: bool = True,
-    num_verses: int = 3
+    num_verses: int = 3,
+    backend: str = "local",
 ) -> str:
     """Generate a response to the user's message."""
-    if not model:
-        return "❌ Model not loaded. Please check the logs."
+    try:
+        model = get_guru_backend(backend)
+    except Exception as e:
+        return f"❌ Could not load **{backend}** backend: {e}"
 
     context = ""
 
@@ -191,6 +215,17 @@ with gr.Blocks(title="Gita Guru") as app:
                 info="How many verses to retrieve"
             )
 
+            backend_choice = gr.Radio(
+                choices=[
+                    ("Local (Hugging Face or USE_MOCK)", "local"),
+                    ("Ollama Cloud — gemma4:31b-cloud (LangChain)", "ollama"),
+                ],
+                value=DEFAULT_BACKEND if DEFAULT_BACKEND in ("local", "ollama") else "local",
+                label="Model backend",
+                info="Cloud: set OLLAMA_API_KEY (ollama.com/settings/keys). "
+                "Local: GPU or USE_MOCK=true for demo templates.",
+            )
+
             gr.Markdown("---")
             gr.Markdown("### 📖 Example Questions")
             gr.Examples(
@@ -206,7 +241,8 @@ with gr.Blocks(title="Gita Guru") as app:
                 
                 This guru is powered by:
                 - **RAG**: Retrieves relevant verses from all 700 shlokas
-                - **Gemma 4**: Google's latest open-source LLM
+                - **Local**: Hugging Face Gemma (or mock if `USE_MOCK=true`)
+                - **Ollama Cloud**: `gemma4:31b-cloud` via LangChain `ChatOllama`
                 
                 ⚠️ **Disclaimer**: This is an AI assistant for spiritual reflection.
                 For serious mental health concerns, please consult a professional.
@@ -224,16 +260,10 @@ with gr.Blocks(title="Gita Guru") as app:
         history = history + [{"role": "user", "content": message}]
         return "", history
 
-    def bot_respond(history, use_rag_val, num_verses_val):
+    def bot_respond(history, use_rag_val, num_verses_val, backend_val):
         """Generate bot response."""
         if not history:
             return []
-
-        # Debug: print history structure
-        print(
-            f"DEBUG: history type={type(history)}, len={len(history) if history else 0}")
-        if history:
-            print(f"DEBUG: last_msg={history[-1]}")
 
         # Check if last message is from user (needs response)
         last_msg = history[-1]
@@ -252,16 +282,19 @@ with gr.Blocks(title="Gita Guru") as app:
         if not isinstance(user_message, str):
             user_message = str(user_message) if user_message else ""
 
-        print(f"DEBUG: user_message={user_message[:50]}...")
-
         # Build chat history for model (exclude last user message)
         past_history = []
         for msg in history[:-1]:
             if isinstance(msg, dict):
                 past_history.append(msg)
 
-        response = respond(user_message, past_history,
-                           use_rag_val, num_verses_val)
+        response = respond(
+            user_message,
+            past_history,
+            use_rag_val,
+            num_verses_val,
+            backend=backend_val or "local",
+        )
         history = history + [{"role": "assistant", "content": response}]
         return history
 
@@ -277,7 +310,7 @@ with gr.Blocks(title="Gita Guru") as app:
         queue=False
     ).then(
         bot_respond,
-        [chatbot, use_rag, num_verses],
+        [chatbot, use_rag, num_verses, backend_choice],
         chatbot
     )
 
@@ -288,7 +321,7 @@ with gr.Blocks(title="Gita Guru") as app:
         queue=False
     ).then(
         bot_respond,
-        [chatbot, use_rag, num_verses],
+        [chatbot, use_rag, num_verses, backend_choice],
         chatbot
     )
 
@@ -304,8 +337,9 @@ if __name__ == "__main__":
     print("🙏 Starting Gita Guru Web App")
     print("="*60)
     print(f"\nRAG available: {RAG_AVAILABLE and retriever is not None}")
-    print(f"Model available: {MODEL_AVAILABLE and model is not None}")
-    print(f"Using mock model: {USE_MOCK}")
+    print(f"Local HF module: {MODEL_MODULE_AVAILABLE} (USE_MOCK={USE_MOCK})")
+    print(f"Ollama LangChain module: {OLLAMA_MODULE_AVAILABLE}")
+    print(f"Default backend (GURU_BACKEND): {DEFAULT_BACKEND}")
     print("\nOpen http://localhost:7860 in your browser")
     print("="*60 + "\n")
 

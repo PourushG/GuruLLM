@@ -6,7 +6,8 @@ This runs on CPU - no GPU required!
 """
 
 import json
-import os
+import argparse
+import re
 from pathlib import Path
 from typing import List, Dict, Any, Optional
 from dataclasses import dataclass
@@ -22,7 +23,7 @@ except ImportError as e:
     raise
 
 # Configuration
-EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"  # Fast, runs on CPU
+EMBEDDING_MODEL = "BAAI/bge-large-en-v1.5"
 COLLECTION_NAME = "gita_verses"
 
 # Paths
@@ -37,6 +38,42 @@ class GitaDocument:
     id: str
     text: str
     metadata: Dict[str, Any]
+
+
+def _sanitize_model_name(model_name: str) -> str:
+    return re.sub(r"[^a-zA-Z0-9_]+", "_", model_name).strip("_").lower()
+
+
+def _split_semantic_chunks(text: str, max_chars: int = 700) -> List[str]:
+    """
+    Simple semantic-ish chunker: sentence-group chunks up to max_chars.
+    Keeps sentence boundaries instead of fixed-size/random chunking.
+    """
+    cleaned = " ".join((text or "").split())
+    if not cleaned:
+        return []
+    sentences = re.split(r"(?<=[.!?])\s+", cleaned)
+    chunks: List[str] = []
+    buf = ""
+    for sentence in sentences:
+        if not sentence:
+            continue
+        candidate = (buf + " " + sentence).strip() if buf else sentence
+        if len(candidate) <= max_chars:
+            buf = candidate
+        else:
+            if buf:
+                chunks.append(buf)
+            if len(sentence) > max_chars:
+                # Fallback for very long sentences
+                for i in range(0, len(sentence), max_chars):
+                    chunks.append(sentence[i:i + max_chars])
+                buf = ""
+            else:
+                buf = sentence
+    if buf:
+        chunks.append(buf)
+    return chunks
 
 
 def load_processed_data() -> tuple[List[Dict], Dict, List[Dict]]:
@@ -57,7 +94,11 @@ def load_processed_data() -> tuple[List[Dict], Dict, List[Dict]]:
     return verses, situations, chapters
 
 
-def create_documents_from_verses(verses: List[Dict]) -> List[GitaDocument]:
+def create_documents_from_verses(
+    verses: List[Dict],
+    chunking_strategy: str = "verse",
+    semantic_chunk_size: int = 700,
+) -> List[GitaDocument]:
     """
     Create searchable documents from verses.
     Each verse becomes multiple documents for better retrieval:
@@ -92,40 +133,84 @@ def create_documents_from_verses(verses: List[Dict]) -> List[GitaDocument]:
         # Document 2+: Each translation
         for author, translation in verse.get('translations', {}).items():
             if translation and len(translation.strip()) > 10:
-                doc_text = f"{verse_ref} ({author})\n{translation}"
-                
-                documents.append(GitaDocument(
-                    id=f"{verse['id']}_trans_{author.replace(' ', '_')[:20]}",
-                    text=doc_text,
-                    metadata={
-                        "chapter": verse['chapter'],
-                        "verse": verse['verse'],
-                        "verse_ref": verse_ref,
-                        "type": "translation",
-                        "author": author,
-                        "source": "translation"
-                    }
-                ))
+                if chunking_strategy == "semantic":
+                    chunks = _split_semantic_chunks(
+                        translation, max_chars=semantic_chunk_size)
+                    if not chunks:
+                        chunks = [translation]
+                    for idx, chunk in enumerate(chunks):
+                        doc_text = f"{verse_ref} ({author})\n{chunk}"
+                        documents.append(GitaDocument(
+                            id=f"{verse['id']}_trans_{author.replace(' ', '_')[:20]}_c{idx}",
+                            text=doc_text,
+                            metadata={
+                                "chapter": verse['chapter'],
+                                "verse": verse['verse'],
+                                "verse_ref": verse_ref,
+                                "type": "translation",
+                                "author": author,
+                                "source": "translation",
+                                "chunking_strategy": "semantic",
+                                "chunk_index": idx,
+                            }
+                        ))
+                else:
+                    doc_text = f"{verse_ref} ({author})\n{translation}"
+                    documents.append(GitaDocument(
+                        id=f"{verse['id']}_trans_{author.replace(' ', '_')[:20]}",
+                        text=doc_text,
+                        metadata={
+                            "chapter": verse['chapter'],
+                            "verse": verse['verse'],
+                            "verse_ref": verse_ref,
+                            "type": "translation",
+                            "author": author,
+                            "source": "translation",
+                            "chunking_strategy": "verse",
+                        }
+                    ))
         
         # Document 3+: Commentaries (if any)
         for author, commentary in verse.get('commentaries', {}).items():
             if commentary and len(commentary.strip()) > 50:
                 # Truncate very long commentaries
                 commentary_text = commentary[:2000] if len(commentary) > 2000 else commentary
-                doc_text = f"{verse_ref} Commentary by {author}\n{commentary_text}"
-                
-                documents.append(GitaDocument(
-                    id=f"{verse['id']}_comm_{author.replace(' ', '_')[:20]}",
-                    text=doc_text,
-                    metadata={
-                        "chapter": verse['chapter'],
-                        "verse": verse['verse'],
-                        "verse_ref": verse_ref,
-                        "type": "commentary",
-                        "author": author,
-                        "source": "commentary"
-                    }
-                ))
+                if chunking_strategy == "semantic":
+                    chunks = _split_semantic_chunks(
+                        commentary_text, max_chars=semantic_chunk_size)
+                    if not chunks:
+                        chunks = [commentary_text]
+                    for idx, chunk in enumerate(chunks):
+                        doc_text = f"{verse_ref} Commentary by {author}\n{chunk}"
+                        documents.append(GitaDocument(
+                            id=f"{verse['id']}_comm_{author.replace(' ', '_')[:20]}_c{idx}",
+                            text=doc_text,
+                            metadata={
+                                "chapter": verse['chapter'],
+                                "verse": verse['verse'],
+                                "verse_ref": verse_ref,
+                                "type": "commentary",
+                                "author": author,
+                                "source": "commentary",
+                                "chunking_strategy": "semantic",
+                                "chunk_index": idx,
+                            }
+                        ))
+                else:
+                    doc_text = f"{verse_ref} Commentary by {author}\n{commentary_text}"
+                    documents.append(GitaDocument(
+                        id=f"{verse['id']}_comm_{author.replace(' ', '_')[:20]}",
+                        text=doc_text,
+                        metadata={
+                            "chapter": verse['chapter'],
+                            "verse": verse['verse'],
+                            "verse_ref": verse_ref,
+                            "type": "commentary",
+                            "author": author,
+                            "source": "commentary",
+                            "chunking_strategy": "verse",
+                        }
+                    ))
     
     return documents
 
@@ -181,16 +266,21 @@ def create_documents_from_chapters(chapters: List[Dict]) -> List[GitaDocument]:
     return documents
 
 
-def build_vector_store(documents: List[GitaDocument], persist_dir: Path):
+def build_vector_store(
+    documents: List[GitaDocument],
+    persist_dir: Path,
+    embedding_model: str = EMBEDDING_MODEL,
+    collection_name: str = COLLECTION_NAME,
+):
     """Build ChromaDB vector store from documents."""
     print("\n" + "="*60)
     print("BUILDING VECTOR STORE")
     print("="*60)
     
     # Initialize embedding model (runs on CPU)
-    print(f"\nLoading embedding model: {EMBEDDING_MODEL}")
+    print(f"\nLoading embedding model: {embedding_model}")
     print("(This runs on CPU - no GPU needed)")
-    encoder = SentenceTransformer(EMBEDDING_MODEL)
+    encoder = SentenceTransformer(embedding_model)
     
     # Initialize ChromaDB
     print(f"\nInitializing ChromaDB at: {persist_dir}")
@@ -203,14 +293,14 @@ def build_vector_store(documents: List[GitaDocument], persist_dir: Path):
     
     # Delete existing collection if exists
     try:
-        client.delete_collection(COLLECTION_NAME)
-        print(f"Deleted existing collection: {COLLECTION_NAME}")
+        client.delete_collection(collection_name)
+        print(f"Deleted existing collection: {collection_name}")
     except:
         pass
     
     # Create new collection
     collection = client.create_collection(
-        name=COLLECTION_NAME,
+        name=collection_name,
         metadata={"description": "Bhagavad Gita verses, translations, and commentaries"}
     )
     
@@ -240,16 +330,20 @@ def build_vector_store(documents: List[GitaDocument], persist_dir: Path):
         )
     
     print(f"\n✓ Vector store built with {collection.count()} documents")
-    return client, collection
+    return client, collection, encoder
 
 
-def test_retrieval(collection, query: str, k: int = 5):
+def test_retrieval(collection, encoder, query: str, k: int = 5):
     """Test retrieval with a sample query."""
     print(f"\n🔍 Test query: '{query}'")
     print("-" * 50)
-    
+
+    # Use the same embedding model used during indexing to avoid
+    # collection/query embedding dimension mismatches.
+    query_embedding = encoder.encode([query], show_progress_bar=False).tolist()
+
     results = collection.query(
-        query_texts=[query],
+        query_embeddings=query_embedding,
         n_results=k,
         include=["documents", "metadatas", "distances"]
     )
@@ -267,6 +361,34 @@ def test_retrieval(collection, query: str, k: int = 5):
 
 def main():
     """Main function to build the vector store."""
+    parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--embedding_model",
+        type=str,
+        default=EMBEDDING_MODEL,
+        help="SentenceTransformer embedding model",
+    )
+    parser.add_argument(
+        "--chunking_strategy",
+        type=str,
+        default="verse",
+        choices=["verse", "semantic"],
+        help="Verse-level chunks or semantic sentence-group chunks",
+    )
+    parser.add_argument(
+        "--semantic_chunk_size",
+        type=int,
+        default=700,
+        help="Max characters per semantic chunk",
+    )
+    parser.add_argument(
+        "--collection_name",
+        type=str,
+        default="",
+        help="Optional custom Chroma collection name",
+    )
+    args = parser.parse_args()
+
     print("\n" + "="*60)
     print("🙏 GITA GURU LLM - VECTOR STORE BUILDER")
     print("="*60)
@@ -288,7 +410,11 @@ def main():
     print("\nCreating documents...")
     all_documents = []
     
-    verse_docs = create_documents_from_verses(verses)
+    verse_docs = create_documents_from_verses(
+        verses,
+        chunking_strategy=args.chunking_strategy,
+        semantic_chunk_size=args.semantic_chunk_size,
+    )
     all_documents.extend(verse_docs)
     print(f"  - {len(verse_docs)} verse documents")
     
@@ -303,7 +429,16 @@ def main():
     print(f"\nTotal documents: {len(all_documents)}")
     
     # Build vector store
-    client, collection = build_vector_store(all_documents, VECTOR_STORE_DIR)
+    effective_collection_name = args.collection_name or (
+        f"{COLLECTION_NAME}_{args.chunking_strategy}_{_sanitize_model_name(args.embedding_model)}"
+    )
+    print(f"\nCollection name: {effective_collection_name}")
+    client, collection, encoder = build_vector_store(
+        all_documents,
+        VECTOR_STORE_DIR,
+        embedding_model=args.embedding_model,
+        collection_name=effective_collection_name,
+    )
     
     # Test queries
     print("\n" + "="*60)
@@ -319,7 +454,7 @@ def main():
     ]
     
     for query in test_queries:
-        test_retrieval(collection, query, k=3)
+        test_retrieval(collection, encoder, query, k=3)
     
     print("\n" + "="*60)
     print("✓ VECTOR STORE READY!")

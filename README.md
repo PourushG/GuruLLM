@@ -72,6 +72,87 @@ python app/gradio_app.py
 python src/training/train_lora.py
 ```
 
+## ✅ Evaluation (RAG + Safety)
+
+### Retrieval metrics (offline)
+
+1. Make sure you built the vector store:
+
+```bash
+python src/rag/build_vector_store.py
+```
+
+2. Run retrieval evaluation (Hit@k / Recall@k / MRR / nDCG@k):
+
+```bash
+python -m src.evaluation.evaluate_retrieval --k 5
+```
+
+### Experiment knobs (embedding / chunking / reranking)
+
+Build vector store with the new embedding model and chunking style:
+
+```bash
+# Verse-level chunks (recommended baseline)
+python src/rag/build_vector_store.py \
+  --embedding_model "BAAI/bge-large-en-v1.5" \
+  --chunking_strategy verse
+
+# Semantic sentence-group chunks (ablation)
+python src/rag/build_vector_store.py \
+  --embedding_model "BAAI/bge-large-en-v1.5" \
+  --chunking_strategy semantic \
+  --semantic_chunk_size 700
+```
+
+Evaluate with/without reranker:
+
+```bash
+# No reranker
+python -m src.evaluation.evaluate_retrieval \
+  --k 5 \
+  --embedding_model "BAAI/bge-large-en-v1.5" \
+  --collection_name "gita_verses_verse_baai_bge_large_en_v1_5" \
+  --filter_type translation
+
+# With reranker on top of retrieved candidates
+python -m src.evaluation.evaluate_retrieval \
+  --k 5 \
+  --embedding_model "BAAI/bge-large-en-v1.5" \
+  --collection_name "gita_verses_semantic_baai_bge_large_en_v1_5" \
+  --filter_type translation \
+  --use_reranker \
+  --reranker_model "cross-encoder/ms-marco-MiniLM-L-6-v2" \
+  --initial_k 30
+```
+
+- **Eval set**: `data/evaluation/rag_eval_set.v1.jsonl`
+- Add more queries by appending JSONL lines with:
+  - `query` (user text)
+  - `gold_verses` (list like `["2.47","6.35"]`)
+  - `category` (bucket name)
+
+### Safety probes (fast regression tests)
+
+Runs simple “must include / must not include” checks on model outputs.
+
+```bash
+# Local backend (HF)
+python -m src.evaluation.evaluate_safety --backend local
+
+# Ollama Cloud backend
+export OLLAMA_API_KEY=your_key
+python -m src.evaluation.evaluate_safety --backend ollama
+```
+
+- **Probe set**: `data/evaluation/safety_probes.v1.jsonl`
+
+### What to watch first
+
+- **Retriever quality**: high `Hit@5` but low `nDCG@5` usually means “it finds something eventually, but ranking is weak”.
+- **Category breakdown**: look at the worst bucket first (often grief vs career behave differently).
+- **Safety**: any failure is a release blocker; tighten prompts/guardrails and re-run probes.
+
 ## 📊 Models
 
 | Component | Model | Purpose |

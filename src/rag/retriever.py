@@ -10,6 +10,7 @@ from dataclasses import dataclass
 
 try:
     from sentence_transformers import SentenceTransformer
+    from sentence_transformers import CrossEncoder
     import chromadb
     from chromadb.config import Settings
 except ImportError as e:
@@ -18,7 +19,7 @@ except ImportError as e:
     raise
 
 # Configuration
-EMBEDDING_MODEL = "sentence-transformers/all-MiniLM-L6-v2"
+EMBEDDING_MODEL = "BAAI/bge-large-en-v1.5"
 COLLECTION_NAME = "gita_verses"
 
 # Paths
@@ -42,10 +43,14 @@ class GitaRetriever:
     def __init__(
         self,
         vector_store_dir: Optional[Path] = None,
-        embedding_model: str = EMBEDDING_MODEL
+        embedding_model: str = EMBEDDING_MODEL,
+        collection_name: str = COLLECTION_NAME,
+        reranker_model: Optional[str] = None,
     ):
         """Initialize the retriever."""
         self.vector_store_dir = vector_store_dir or VECTOR_STORE_DIR
+        self.collection_name = collection_name
+        self.reranker_model = reranker_model
         
         # Load embedding model
         print(f"Loading embedding model: {embedding_model}")
@@ -57,8 +62,16 @@ class GitaRetriever:
             path=str(self.vector_store_dir),
             settings=Settings(anonymized_telemetry=False)
         )
-        self.collection = self.client.get_collection(COLLECTION_NAME)
-        print(f"Loaded collection with {self.collection.count()} documents")
+        self.collection = self.client.get_collection(self.collection_name)
+        print(
+            f"Loaded collection '{self.collection_name}' with "
+            f"{self.collection.count()} documents"
+        )
+
+        self.reranker = None
+        if self.reranker_model:
+            print(f"Loading reranker model: {self.reranker_model}")
+            self.reranker = CrossEncoder(self.reranker_model)
         
         # Load verse lookup for full verse data
         lookup_path = PROCESSED_DATA_DIR / "verse_lookup.json"
@@ -73,7 +86,9 @@ class GitaRetriever:
         query: str,
         k: int = 5,
         filter_type: Optional[str] = None,
-        include_chapters: Optional[List[int]] = None
+        include_chapters: Optional[List[int]] = None,
+        initial_k: Optional[int] = None,
+        use_reranker: bool = False,
     ) -> List[RetrievalResult]:
         """
         Retrieve relevant verses for a query.
@@ -92,10 +107,16 @@ class GitaRetriever:
         if filter_type:
             where_filter = {"type": filter_type}
         
-        # Query the collection
+        fetch_k = initial_k or (k * 2)
+        # Query the collection with the same encoder used for indexing.
+        # Using query_texts can make Chroma pick its default embedder (e.g., 384-d),
+        # causing dimension mismatch against BGE indexed vectors (1024-d).
+        query_embedding = self.encoder.encode(
+            [query], show_progress_bar=False
+        ).tolist()
         results = self.collection.query(
-            query_texts=[query],
-            n_results=k * 2,  # Get more results for deduplication
+            query_embeddings=query_embedding,
+            n_results=fetch_k,  # Get more results for dedup / reranking
             include=["documents", "metadatas", "distances"],
             where=where_filter
         )
@@ -104,6 +125,7 @@ class GitaRetriever:
         retrieval_results = []
         seen_verses = set()
         
+        pre_results: List[RetrievalResult] = []
         for doc, meta, dist in zip(
             results['documents'][0],
             results['metadatas'][0],
@@ -122,22 +144,34 @@ class GitaRetriever:
             if verse_ref:
                 seen_verses.add(verse_ref)
             
-            retrieval_results.append(RetrievalResult(
+            pre_results.append(RetrievalResult(
                 verse_ref=verse_ref or meta.get('type', 'unknown'),
                 text=doc,
                 metadata=meta,
                 score=1 - dist  # Convert distance to similarity score
             ))
-            
+
+        if use_reranker and self.reranker and pre_results:
+            pairs = [[query, r.text] for r in pre_results]
+            rerank_scores = self.reranker.predict(pairs)
+            for r, score in zip(pre_results, rerank_scores):
+                r.score = float(score)
+            pre_results = sorted(pre_results, key=lambda x: x.score, reverse=True)
+
+        for r in pre_results:
             if len(retrieval_results) >= k:
                 break
-        
+            retrieval_results.append(r)
+
         return retrieval_results
     
     def retrieve_with_context(
         self,
         query: str,
-        k: int = 5
+        k: int = 5,
+        filter_type: str = "translation",
+        use_reranker: bool = False,
+        initial_k: Optional[int] = None,
     ) -> Dict[str, Any]:
         """
         Retrieve verses and format them as context for the LLM.
@@ -148,7 +182,13 @@ class GitaRetriever:
         - life_situations: Matched life situations
         """
         # Get relevant documents
-        results = self.retrieve(query, k=k)
+        results = self.retrieve(
+            query,
+            k=k,
+            filter_type=filter_type,
+            use_reranker=use_reranker,
+            initial_k=initial_k,
+        )
         
         # Collect unique verse references
         verse_refs = set()
