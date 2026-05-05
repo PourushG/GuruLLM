@@ -9,7 +9,7 @@ import sys
 from pathlib import Path
 import os
 import gradio as gr
-from typing import Any, Dict, List
+from typing import Any, Dict, Generator, List, Tuple
 
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
@@ -22,7 +22,11 @@ if DEFAULT_BACKEND not in ("local", "ollama"):
 
 # Import our modules
 try:
-    from src.rag.retriever import GitaRetriever, format_context_for_prompt
+    from src.rag.retriever import (
+        format_context_for_prompt,
+        retriever_from_env_or_defaults,
+        verify_response_uses_retrieved_only,
+    )
     RAG_AVAILABLE = True
 except Exception as e:
     print(f"RAG not available: {e}")
@@ -74,14 +78,41 @@ print("="*60)
 retriever = None
 if RAG_AVAILABLE:
     try:
-        retriever = GitaRetriever()
-        print("✓ RAG retriever loaded")
+        retriever = retriever_from_env_or_defaults()
+        print("✓ RAG retriever loaded (see RAG_* env vars)")
     except Exception as e:
         print(f"✗ Could not load RAG retriever: {e}")
         print("  Run: python src/rag/build_vector_store.py first")
 
 print("✓ Chat models: lazy-loaded (Local HF vs Ollama Cloud)")
 print("="*60)
+
+
+def _build_rag_context(
+    message: str,
+    use_rag: bool = True,
+    num_verses: int = 3,
+) -> Tuple[str, Any]:
+    """Build RAG context text and return retrieval_result for verification."""
+    context = ""
+    retrieval_result = None
+
+    if use_rag and retriever:
+        try:
+            use_rr = os.environ.get("RAG_USE_RERANKER", "false").lower() == "true"
+            init_k = int(os.environ.get("RAG_INITIAL_K", "50"))
+            retrieval_result = retriever.retrieve_with_context(
+                message,
+                k=num_verses,
+                use_reranker=use_rr,
+                initial_k=init_k,
+            )
+            context = format_context_for_prompt(
+                retrieval_result, max_verses=max(1, int(num_verses))
+            )
+        except Exception as e:
+            print(f"RAG retrieval error: {e}")
+    return context, retrieval_result
 
 
 def respond(
@@ -91,22 +122,13 @@ def respond(
     num_verses: int = 3,
     backend: str = "local",
 ) -> str:
-    """Generate a response to the user's message."""
+    """Generate a full response to the user's message."""
     try:
         model = get_guru_backend(backend)
     except Exception as e:
         return f"❌ Could not load **{backend}** backend: {e}"
 
-    context = ""
-
-    # Retrieve relevant verses if RAG is available and enabled
-    if use_rag and retriever:
-        try:
-            retrieval_result = retriever.retrieve_with_context(
-                message, k=num_verses)
-            context = format_context_for_prompt(retrieval_result)
-        except Exception as e:
-            print(f"RAG retrieval error: {e}")
+    context, retrieval_result = _build_rag_context(message, use_rag, num_verses)
 
     # Generate response
     try:
@@ -115,9 +137,85 @@ def respond(
             context=context,
             chat_history=history
         )
+        if (
+            use_rag
+            and retrieval_result
+            and os.environ.get("RAG_GROUNDING_VERIFY", "true").lower() == "true"
+        ):
+            _ok, bad = verify_response_uses_retrieved_only(
+                response, retrieval_result
+            )
+            if bad:
+                response = (
+                    f"{response}\n\n---\n"
+                    f"_Note: This reply cited verse(s) "
+                    f"{', '.join(bad)} that were not in the retrieved passages "
+                    f"(possible hallucination)._"
+                )
         return response
     except Exception as e:
         return f"❌ Error generating response: {e}"
+
+
+def respond_stream(
+    message: str,
+    history: List[Dict[str, str]],
+    use_rag: bool = True,
+    num_verses: int = 3,
+    backend: str = "local",
+) -> Generator[str, None, None]:
+    """Generate a streaming response (token/chunk by chunk)."""
+    try:
+        model = get_guru_backend(backend)
+    except Exception as e:
+        yield f"❌ Could not load **{backend}** backend: {e}"
+        return
+
+    context, retrieval_result = _build_rag_context(message, use_rag, num_verses)
+
+    # Prefer backend-native streaming if available.
+    if hasattr(model, "generate_stream"):
+        parts: List[str] = []
+        try:
+            for chunk in model.generate_stream(
+                user_message=message,
+                context=context,
+                chat_history=history,
+            ):
+                if not chunk:
+                    continue
+                parts.append(str(chunk))
+                yield "".join(parts)
+        except Exception as e:
+            yield f"❌ Error generating response: {e}"
+            return
+        response = "".join(parts).strip()
+    else:
+        response = respond(
+            message=message,
+            history=history,
+            use_rag=use_rag,
+            num_verses=num_verses,
+            backend=backend,
+        )
+        yield response
+        return
+
+    # Post-check once final text is complete.
+    if (
+        use_rag
+        and retrieval_result
+        and os.environ.get("RAG_GROUNDING_VERIFY", "true").lower() == "true"
+    ):
+        _ok, bad = verify_response_uses_retrieved_only(response, retrieval_result)
+        if bad:
+            response = (
+                f"{response}\n\n---\n"
+                f"_Note: This reply cited verse(s) "
+                f"{', '.join(bad)} that were not in the retrieved passages "
+                f"(possible hallucination)._"
+            )
+            yield response
 
 
 # Custom CSS for better appearance
@@ -261,7 +359,7 @@ with gr.Blocks(title="Gita Guru") as app:
         return "", history
 
     def bot_respond(history, use_rag_val, num_verses_val, backend_val):
-        """Generate bot response."""
+        """Generate bot response (streaming)."""
         if not history:
             return []
 
@@ -288,15 +386,17 @@ with gr.Blocks(title="Gita Guru") as app:
             if isinstance(msg, dict):
                 past_history.append(msg)
 
-        response = respond(
+        # Add placeholder assistant message and stream updates into it.
+        history = history + [{"role": "assistant", "content": ""}]
+        for partial in respond_stream(
             user_message,
             past_history,
             use_rag_val,
             num_verses_val,
             backend=backend_val or "local",
-        )
-        history = history + [{"role": "assistant", "content": response}]
-        return history
+        ):
+            history[-1]["content"] = partial
+            yield history
 
     def clear_chat():
         """Clear the chat history."""

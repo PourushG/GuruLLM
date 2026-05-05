@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, Generator, List, Optional
 
 import yaml
 
@@ -73,9 +73,13 @@ class GitaGuruOllamaModel:
             "system_prompt", self._default_system_prompt()
         )
         oc = self.config.get("ollama_cloud") or {}
-        self._model_name = oc.get("model", "gemma4:31b-cloud")
-        self._base_url = oc.get("base_url") or os.environ.get(
-            "OLLAMA_BASE_URL", "https://ollama.com"
+        self._model_name = os.environ.get(
+            "OLLAMA_MODEL", oc.get("model", "gemma4:31b-cloud")
+        )
+        # Env vars override config so users can switch between
+        # cloud and local Ollama without editing YAML.
+        self._base_url = os.environ.get(
+            "OLLAMA_BASE_URL", oc.get("base_url", "https://ollama.com")
         )
         inf = self.config.get("inference") or {}
         self._temperature = float(oc.get("temperature", inf.get("temperature", 0.7)))
@@ -85,14 +89,19 @@ class GitaGuruOllamaModel:
         self._top_p = float(oc.get("top_p", inf.get("top_p", 0.9)))
 
         api_key = (os.environ.get("OLLAMA_API_KEY") or "").strip()
+        base_url = self._base_url.rstrip("/")
         init_kwargs: Dict[str, Any] = {
             "model": self._model_name,
-            "base_url": self._base_url.rstrip("/"),
+            "base_url": base_url,
             "temperature": self._temperature,
             "num_predict": self._num_predict,
             "top_p": self._top_p,
         }
-        if api_key:
+
+        # Add Authorization only for cloud endpoint.
+        # Local Ollama (http://localhost:11434) does not need bearer auth.
+        is_cloud = "ollama.com" in base_url
+        if api_key and is_cloud:
             init_kwargs["headers"] = {"Authorization": f"Bearer {api_key}"}
 
         try:
@@ -179,3 +188,35 @@ Remember: You are a spiritual guide, not a replacement for medical professionals
             raw = result
         text = _content_to_plain_text(raw)
         return (text or "").strip()
+
+    def generate_stream(
+        self,
+        user_message: str,
+        context: str = "",
+        chat_history: Optional[List[Dict[str, str]]] = None,
+        max_new_tokens: Optional[int] = None,
+        temperature: Optional[float] = None,
+        **kwargs: Any,
+    ) -> Generator[str, None, None]:
+        """
+        Stream response text chunks from Ollama via LangChain.
+        """
+        messages = self._to_lc_messages(user_message, context, chat_history)
+        llm = self._llm
+        if temperature is not None or max_new_tokens is not None:
+            bind_kw: Dict[str, Any] = {}
+            if temperature is not None:
+                bind_kw["temperature"] = temperature
+            if max_new_tokens is not None:
+                bind_kw["num_predict"] = max_new_tokens
+            llm = self._llm.bind(**bind_kw)
+
+        for chunk in llm.stream(messages, **kwargs):
+            raw = getattr(chunk, "content", None)
+            if raw is None:
+                raw = getattr(chunk, "text", None)
+            if raw is None:
+                raw = chunk
+            text = _content_to_plain_text(raw)
+            if text:
+                yield text

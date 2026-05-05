@@ -8,6 +8,8 @@
       "2.11",
       "2.12",
       "2.13",
+      "2.14",
+      "2.15",
       "2.20",
       "2.22",
       "2.23",
@@ -185,7 +187,16 @@
       "family",
       "forgiveness",
       "fight",
-      "argument"
+      "argument",
+      "spouse",
+      "husband",
+      "wife",
+      "partner",
+      "marriage",
+      "married",
+      "in-laws",
+      "toxic parent",
+      "sibling"
     ]
   },
   "self_doubt": {

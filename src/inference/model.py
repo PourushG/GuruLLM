@@ -37,9 +37,9 @@ class GitaGuruModel:
 
     def __init__(
         self,
-        model_name: str = "google/gemma-4-31B-it",  # Default to smaller model
+        model_name: str = "gemma4:31b-cloud",  # Default to smaller model
         lora_path: Optional[str] = None,
-        load_in_4bit: bool = True,
+        load_in_4bit: bool = False,
         device_map: str = "auto",
         config_path: Optional[Path] = None
     ):
@@ -296,6 +296,21 @@ class MockGitaGuruModel:
             return self._purpose_response(context)
         else:
             return self._general_response(context)
+
+    def generate_stream(
+        self,
+        user_message: str,
+        context: str = "",
+        **kwargs
+    ) -> Generator[str, None, None]:
+        """Stream mock response as word chunks for UI testing."""
+        full = self.generate(user_message=user_message, context=context, **kwargs)
+        words = full.split(" ")
+        for i, w in enumerate(words):
+            if i == 0:
+                yield w
+            else:
+                yield " " + w
 
     def _anxiety_response(self, context: str) -> str:
         return """I understand your anxiety, my child. The mind is indeed restless and difficult to control.

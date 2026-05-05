@@ -63,6 +63,10 @@ python src/rag/build_vector_store.py
 
 ### 4. Run the App (RAG-only mode)
 ```bash
+export OLLAMA_API_KEY="your_key_here"
+export OLLAMA_BASE_URL="https://ollama.com"
+export OLLAMA_MODEL="gemma4:31b-cloud"
+export GURU_BACKEND="ollama"
 python app/gradio_app.py
 ```
 
@@ -108,22 +112,36 @@ python src/rag/build_vector_store.py \
 Evaluate with/without reranker:
 
 ```bash
-# No reranker
+# No reranker (two-stage retrieval + BGE query prefix)
 python -m src.evaluation.evaluate_retrieval \
   --k 5 \
   --embedding_model "BAAI/bge-large-en-v1.5" \
   --collection_name "gita_verses_verse_baai_bge_large_en_v1_5" \
-  --filter_type translation
+  --filter_type translation \
+  --retrieval_mode two_stage \
+  --top_situations 5
 
-# With reranker on top of retrieved candidates
+# With reranker (recommended eval settings)
 python -m src.evaluation.evaluate_retrieval \
   --k 5 \
   --embedding_model "BAAI/bge-large-en-v1.5" \
-  --collection_name "gita_verses_semantic_baai_bge_large_en_v1_5" \
+  --collection_name "gita_verses_verse_baai_bge_large_en_v1_5" \
   --filter_type translation \
+  --retrieval_mode two_stage \
+  --top_situations 5 \
   --use_reranker \
   --reranker_model "cross-encoder/ms-marco-MiniLM-L-6-v2" \
-  --initial_k 30
+  --initial_k 50
+```
+
+Optional Gradio RAG env:
+
+```bash
+export RAG_COLLECTION_NAME=gita_verses_verse_baai_bge_large_en_v1_5
+export RAG_RETRIEVAL_MODE=two_stage
+export RAG_USE_RERANKER=true
+export RAG_INITIAL_K=50
+python app/gradio_app.py
 ```
 
 - **Eval set**: `data/evaluation/rag_eval_set.v1.jsonl`

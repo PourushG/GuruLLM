@@ -1,0 +1,28 @@
+{
+  "config": {
+    "eval_path": "/home/pouruh/Desktop/guruLLM/GuruLLM/data/evaluation/rag_eval_set.v2.jsonl",
+    "k": 5,
+    "extra_k": 10,
+    "embedding_model": "BAAI/bge-large-en-v1.5",
+    "collection_name": "gita_verses_verse_baai_bge_large_en_v1_5",
+    "filter_type": "translation",
+    "use_reranker": true,
+    "reranker_model": "cross-encoder/ms-marco-MiniLM-L-6-v2",
+    "initial_k": 50,
+    "retrieval_mode": "two_stage",
+    "use_bge_query_prefix": true,
+    "top_situations": 5
+  },
+  "aggregate": {
+    "hit@k": 0.5161290322580645,
+    "recall@k": 0.14919354838709678,
+    "mrr": 0.2526561699948796,
+    "ndcg@k": 0.2914677242017831,
+    "hit@10": 0.7741935483870968,
+    "recall@10": 0.28360215053763443,
+    "ndcg@10": 0.3734615545696916,
+    "n": 62.0,
+    "k": 5.0,
+    "extra_k": 10.0
+  }
+}

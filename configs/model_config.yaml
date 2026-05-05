@@ -59,10 +59,24 @@ rag:
   chunk_overlap: 50
   top_k: 5  # Number of verses to retrieve
   filter_type: "translation"
+  # two_stage: life_situation → key_verses + dense translation merge (recommended)
+  retrieval_mode: "two_stage"  # semantic | two_stage
+  use_bge_query_prefix: true
+  top_situations: 5
+  # Phase C (optional): BM25 supplements dense candidates; off unless enabled in env
+  use_bm25: false
+  hybrid_strategy: "supplement"  # supplement | rrf
+  bm25_supplement_k: 25
+  use_query_expansion: false
+  expand_embedding_with_keywords: true
+  exclude_chapter1: false
+  # Two-stage tuning (see retriever env vars): situation_rerank_boost, prefix slots
+  situation_rerank_boost: 3.0
+  situation_prefix_slots: 5
   reranker:
-    enabled: false
+    enabled: true
     model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
-    initial_k: 30
+    initial_k: 50
 
 # Inference Configuration
 inference:

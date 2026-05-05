@@ -271,15 +271,24 @@ def build_vector_store(
     persist_dir: Path,
     embedding_model: str = EMBEDDING_MODEL,
     collection_name: str = COLLECTION_NAME,
+    passage_prefix: str = "",
 ):
-    """Build ChromaDB vector store from documents."""
+    """Build ChromaDB vector store from documents.
+
+    passage_prefix: optional string prepended to each passage before embedding.
+        Set to "Represent this passage for retrieval: " when you want to build
+        a "symmetric" BGE index that expects the same instruction at query time.
+        Leave empty for the default BGE asymmetric setup (query prefix only).
+    """
     print("\n" + "="*60)
     print("BUILDING VECTOR STORE")
     print("="*60)
-    
+
     # Initialize embedding model (runs on CPU)
     print(f"\nLoading embedding model: {embedding_model}")
     print("(This runs on CPU - no GPU needed)")
+    if passage_prefix:
+        print(f"Doc-side passage prefix: {passage_prefix!r}")
     encoder = SentenceTransformer(embedding_model)
     
     # Initialize ChromaDB
@@ -318,8 +327,11 @@ def build_vector_store(
         texts = [doc.text for doc in batch]
         metadatas = [doc.metadata for doc in batch]
         
-        # Generate embeddings
-        embeddings = encoder.encode(texts, show_progress_bar=False).tolist()
+        # Generate embeddings (optionally with BGE passage prefix)
+        encode_inputs = (
+            [f"{passage_prefix}{t}" for t in texts] if passage_prefix else texts
+        )
+        embeddings = encoder.encode(encode_inputs, show_progress_bar=False).tolist()
         
         # Add to collection
         collection.add(
@@ -387,6 +399,17 @@ def main():
         default="",
         help="Optional custom Chroma collection name",
     )
+    parser.add_argument(
+        "--passage_prefix",
+        type=str,
+        default="",
+        help=(
+            "Optional string prepended to every passage before embedding. "
+            "Use 'Represent this passage for retrieval: ' to build a "
+            "symmetric BGE index that pairs with the same instruction on "
+            "the query side."
+        ),
+    )
     args = parser.parse_args()
 
     print("\n" + "="*60)
@@ -429,8 +452,10 @@ def main():
     print(f"\nTotal documents: {len(all_documents)}")
     
     # Build vector store
+    prefix_suffix = "_ppfx" if args.passage_prefix else ""
     effective_collection_name = args.collection_name or (
-        f"{COLLECTION_NAME}_{args.chunking_strategy}_{_sanitize_model_name(args.embedding_model)}"
+        f"{COLLECTION_NAME}_{args.chunking_strategy}_"
+        f"{_sanitize_model_name(args.embedding_model)}{prefix_suffix}"
     )
     print(f"\nCollection name: {effective_collection_name}")
     client, collection, encoder = build_vector_store(
@@ -438,6 +463,7 @@ def main():
         VECTOR_STORE_DIR,
         embedding_model=args.embedding_model,
         collection_name=effective_collection_name,
+        passage_prefix=args.passage_prefix,
     )
     
     # Test queries
