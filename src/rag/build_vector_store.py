@@ -289,7 +289,7 @@ def build_vector_store(
     print("(This runs on CPU - no GPU needed)")
     if passage_prefix:
         print(f"Doc-side passage prefix: {passage_prefix!r}")
-    encoder = SentenceTransformer(embedding_model)
+    encoder = SentenceTransformer(embedding_model, device="cpu")
     
     # Initialize ChromaDB
     print(f"\nInitializing ChromaDB at: {persist_dir}")

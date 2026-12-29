@@ -233,6 +233,11 @@ class GitaRetriever:
         bm25_supplement_k: int = 25,
         situation_rerank_boost: float = 3.0,
         situation_prefix_slots: int = 5,
+        use_emotion: bool = False,
+        emotion_method: Optional[str] = None,
+        emotion_weight: float = 0.6,
+        emotion_min_affinity: float = 0.35,
+        emotion_rescue: bool = True,
     ):
         """Initialize the retriever.
 
@@ -276,6 +281,30 @@ class GitaRetriever:
         self.bm25_supplement_k = max(0, int(bm25_supplement_k))
         self.situation_rerank_boost = float(situation_rerank_boost)
         self.situation_prefix_slots = max(0, int(situation_prefix_slots))
+
+        # Emotion-aware situation selection (complements regex hints + embedding
+        # match). When on, the query's emotion distribution re-orders the
+        # candidate life-situations so the emotionally-congruent one is forced
+        # / prefix-pinned first, and can rescue a strong-affinity situation the
+        # other two signals missed.
+        self.use_emotion = bool(use_emotion)
+        self.emotion_method = emotion_method
+        self.emotion_weight = float(emotion_weight)
+        self.emotion_min_affinity = float(emotion_min_affinity)
+        self.emotion_rescue = bool(emotion_rescue)
+        self._emotion = None
+        if self.use_emotion:
+            try:
+                from . import emotion as _emotion_mod
+
+                self._emotion = _emotion_mod
+                print(
+                    f"Emotion-aware retrieval ON (method="
+                    f"{self.emotion_method or 'env/default'})"
+                )
+            except Exception as exc:
+                print(f"Emotion module unavailable ({exc}); disabling emotion.")
+                self.use_emotion = False
         self._bm25: Optional["GitaBM25Index"] = None
         if self.use_bm25_hybrid:
             if GitaBM25Index is None:
@@ -292,7 +321,7 @@ class GitaRetriever:
                 print(f"BM25 index ready ({len(self._bm25)} verses)")
 
         print(f"Loading embedding model: {embedding_model}")
-        self.encoder = SentenceTransformer(embedding_model)
+        self.encoder = SentenceTransformer(embedding_model, device="cpu")
 
         print(f"Connecting to vector store: {self.vector_store_dir}")
         self.client = chromadb.PersistentClient(
@@ -308,7 +337,7 @@ class GitaRetriever:
         self.reranker = None
         if self.reranker_model:
             print(f"Loading reranker model: {self.reranker_model}")
-            self.reranker = CrossEncoder(self.reranker_model)
+            self.reranker = CrossEncoder(self.reranker_model, device="cpu")
 
         lookup_path = PROCESSED_DATA_DIR / "verse_lookup.json"
         if lookup_path.exists():
@@ -648,6 +677,47 @@ class GitaRetriever:
                                 ordered_keys.append(v)
         return ordered_keys, situation_ids
 
+    def _emotion_order_situations(
+        self,
+        query: str,
+        embedding_sids: List[str],
+        situations: Dict[str, Any],
+    ) -> List[str]:
+        """Re-order the embedding-matched situations by emotional congruence,
+        and (optionally) rescue a strong-affinity situation the embedding miss-
+        ed. Returns a best-first list of situation ids (regex-forced ids are
+        handled separately and always keep priority). No-op if emotion is off.
+        """
+        if not (self.use_emotion and self._emotion):
+            return embedding_sids
+        try:
+            res = self._emotion.analyze(query, self.emotion_method)
+            table = self._emotion.load_situation_emotions(situations)
+        except Exception:
+            return embedding_sids
+
+        candidates = list(dict.fromkeys(embedding_sids))
+        if self.emotion_rescue:
+            for sid, aff in self._emotion.rank_situations(
+                res, list(situations.keys()), table
+            ):
+                if aff >= self.emotion_min_affinity and sid not in candidates:
+                    candidates.append(sid)
+
+        n = max(1, len(embedding_sids))
+        embed_score = {
+            sid: (n - i) / n for i, sid in enumerate(embedding_sids)
+        }
+        scored = []
+        for sid in candidates:
+            if sid not in situations:
+                continue
+            e = embed_score.get(sid, 0.0)
+            a = self._emotion.situation_affinity(res, sid, table)
+            scored.append((sid, e + self.emotion_weight * a))
+        scored.sort(key=lambda kv: kv[1], reverse=True)
+        return [sid for sid, _ in scored]
+
     def _results_from_verse_keys(
         self, verse_keys: List[str], source_tag: str
     ) -> List[RetrievalResult]:
@@ -738,19 +808,27 @@ class GitaRetriever:
                 situations = json.load(f)
 
         forced = _forced_situation_ids(query)
+        # Emotion-aware re-ordering of the embedding-matched situations (no-op
+        # when emotion is disabled). Regex-forced situations always keep
+        # priority; emotion only reorders / rescues the embedding side.
+        ordered_situation_ids = self._emotion_order_situations(
+            query, situation_ids, situations
+        )
+
         merged_sids: List[str] = []
         seen_sid: set = set()
-        for sid in forced + situation_ids:
+        for sid in forced + ordered_situation_ids:
             if sid in seen_sid or sid not in situations:
                 continue
             seen_sid.add(sid)
             merged_sids.append(sid)
 
+        # Build forced key_verses in *situation* order so the emotionally-
+        # congruent situation's verses occupy the prefix-pinned slots. Fall
+        # back to the embedding key_verses for anything not covered.
         merged_keys: List[str] = []
         seen_vk: set = set()
-        for sid in forced:
-            if sid not in situations:
-                continue
+        for sid in merged_sids:
             for v in situations[sid].get("key_verses", []):
                 if v not in seen_vk:
                     seen_vk.add(v)
@@ -979,6 +1057,11 @@ def retriever_from_env_or_defaults() -> "GitaRetriever":
     expand_emb = os.environ.get("RAG_EXPAND_EMBEDDING", "true").lower() == "true"
     sit_boost = float(os.environ.get("RAG_SITUATION_RERANK_BOOST", "3.0"))
     sit_prefix = int(os.environ.get("RAG_SITUATION_PREFIX_SLOTS", "5"))
+    use_emotion = os.environ.get("RAG_USE_EMOTION", "true").lower() == "true"
+    emotion_method = os.environ.get("RAG_EMOTION_METHOD", "").strip() or None
+    emotion_weight = float(os.environ.get("RAG_EMOTION_WEIGHT", "0.6"))
+    emotion_min_aff = float(os.environ.get("RAG_EMOTION_MIN_AFFINITY", "0.35"))
+    emotion_rescue = os.environ.get("RAG_EMOTION_RESCUE", "true").lower() == "true"
     return GitaRetriever(
         embedding_model=emb,
         collection_name=collection,
@@ -996,6 +1079,11 @@ def retriever_from_env_or_defaults() -> "GitaRetriever":
         bm25_supplement_k=bm25_sk,
         situation_rerank_boost=sit_boost,
         situation_prefix_slots=sit_prefix,
+        use_emotion=use_emotion,
+        emotion_method=emotion_method,
+        emotion_weight=emotion_weight,
+        emotion_min_affinity=emotion_min_aff,
+        emotion_rescue=emotion_rescue,
     )
 
 

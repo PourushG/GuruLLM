@@ -73,8 +73,22 @@ rag:
   # Two-stage tuning (see retriever env vars): situation_rerank_boost, prefix slots
   situation_rerank_boost: 3.0
   situation_prefix_slots: 5
+  # Phase D: emotion/sentiment-aware situation selection. A query's emotion
+  # distribution (distilbert classifier, CPU) re-orders the candidate life-
+  # situations so the emotionally-congruent one is forced/prefix-pinned first.
+  # On the v2 eval set this matches the reranker's Hit@5 (0.903) while giving
+  # much better Recall@5 / MRR / nDCG@5 — so it REPLACES the reranker as the
+  # recommended config. emotion_weight 0.6 is the tuned optimum (1.5 collapses).
+  use_emotion: true
+  emotion_method: "transformer"   # transformer | lexicon
+  emotion_weight: 0.6
+  emotion_min_affinity: 0.35
+  emotion_rescue: true
+  # Reranker: superseded by emotion-aware retrieval (it trades Recall/MRR/nDCG
+  # for a marginal Hit@5 gain). Left configurable; OFF by default in the app
+  # (RAG_USE_RERANKER). Turn on only if you specifically need higher Hit@10.
   reranker:
-    enabled: true
+    enabled: false
     model: "cross-encoder/ms-marco-MiniLM-L-6-v2"
     initial_k: 50
 

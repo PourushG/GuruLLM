@@ -182,6 +182,11 @@ def evaluate(
     hybrid_strategy: str,
     bm25_supplement_k: int,
     expand_embedding_with_keywords: bool,
+    use_emotion: bool = False,
+    emotion_method: Optional[str] = None,
+    emotion_weight: float = 1.0,
+    emotion_min_affinity: float = 0.35,
+    emotion_rescue: bool = True,
 ) -> Tuple[List[QueryResult], Dict[str, float]]:
     retriever = GitaRetriever(
         embedding_model=embedding_model,
@@ -198,6 +203,11 @@ def evaluate(
         rrf_k=rrf_k,
         hybrid_strategy=hybrid_strategy,
         bm25_supplement_k=bm25_supplement_k,
+        use_emotion=use_emotion,
+        emotion_method=emotion_method,
+        emotion_weight=emotion_weight,
+        emotion_min_affinity=emotion_min_affinity,
+        emotion_rescue=emotion_rescue,
     )
 
     # Retrieve enough for the largest k we want to evaluate.
@@ -445,6 +455,34 @@ def main() -> None:
         help="Reciprocal Rank Fusion k constant (hybrid_strategy=rrf only)",
     )
     parser.add_argument(
+        "--use_emotion",
+        action="store_true",
+        help="Enable emotion-aware situation selection (Phase D)",
+    )
+    parser.add_argument(
+        "--emotion_method",
+        type=str,
+        default=None,
+        help="Emotion backend: 'transformer' (default) or 'lexicon'",
+    )
+    parser.add_argument(
+        "--emotion_weight",
+        type=float,
+        default=0.6,
+        help="Weight of emotion affinity vs embedding rank in situation ordering",
+    )
+    parser.add_argument(
+        "--emotion_min_affinity",
+        type=float,
+        default=0.35,
+        help="Min affinity for an emotion-only situation rescue",
+    )
+    parser.add_argument(
+        "--no_emotion_rescue",
+        action="store_true",
+        help="Disable rescuing high-affinity situations the embedding missed",
+    )
+    parser.add_argument(
         "--run_tag",
         type=str,
         default="",
@@ -504,6 +542,11 @@ def main() -> None:
         hybrid_strategy=args.hybrid_strategy,
         bm25_supplement_k=args.bm25_supplement_k,
         expand_embedding_with_keywords=not args.no_expand_embedding,
+        use_emotion=args.use_emotion,
+        emotion_method=args.emotion_method,
+        emotion_weight=args.emotion_weight,
+        emotion_min_affinity=args.emotion_min_affinity,
+        emotion_rescue=not args.no_emotion_rescue,
     )
     _print_report(per_query, agg, args.extra_k)
 

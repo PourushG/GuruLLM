@@ -11,6 +11,23 @@ import os
 import gradio as gr
 from typing import Any, Dict, Generator, List, Tuple
 
+# Compat shim: gradio_client 1.3.0 (pinned by gradio 4.44) crashes with
+# "argument of type 'bool' is not iterable" when a component's JSON schema
+# contains a boolean (e.g. additionalProperties: true) while building API
+# info on launch. Make the schema converter tolerate boolean sub-schemas.
+import gradio_client.utils as _gcu  # noqa: E402
+
+_orig_json_schema_to_python_type = _gcu._json_schema_to_python_type
+
+
+def _safe_json_schema_to_python_type(schema, defs=None):
+    if isinstance(schema, bool):
+        return "Any"
+    return _orig_json_schema_to_python_type(schema, defs)
+
+
+_gcu._json_schema_to_python_type = _safe_json_schema_to_python_type
+
 # Add project root to path
 PROJECT_ROOT = Path(__file__).parent.parent
 sys.path.insert(0, str(PROJECT_ROOT))
@@ -260,7 +277,7 @@ example_queries = [
 
 
 # Build Gradio interface
-with gr.Blocks(title="Gita Guru") as app:
+with gr.Blocks(title="Gita Guru", css=custom_css) as app:
     gr.Markdown(
         """
         # 🙏 Gita Guru
@@ -279,6 +296,7 @@ with gr.Blocks(title="Gita Guru") as app:
                 label="Conversation",
                 height=500,
                 show_label=False,
+                type="messages",
             )
 
             with gr.Row():
@@ -448,5 +466,5 @@ if __name__ == "__main__":
         server_port=7860,
         share=False,
         show_error=True,
-        css=custom_css  # CSS moved here as per Gradio 6 instructions
+        show_api=False,
     )
